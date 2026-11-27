@@ -11,6 +11,7 @@ interface NavItem {
 
 const NAV: NavItem[] = [
   { label: 'Empresas', path: '/companies', icon: 'building' },
+  { label: 'Planes', path: '/plans', icon: 'tag' },
   { label: 'Mi cuenta', path: '/account', icon: 'user' },
 ];
 

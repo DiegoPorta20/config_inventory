@@ -1,9 +1,35 @@
 import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { errorMessage } from '../../../core/http/api-utils';
-import type { CompanyConfig, ProvisionedAdmin } from '../../../core/models';
+import type { CompanyConfig, PlanSnapshot, ProvisionedAdmin } from '../../../core/models';
+import { limitText } from '../../../core/subscription';
 import { ToastService } from '../../../shared/ui/toast.service';
 import { CompaniesApi } from '../companies.api';
+
+type LimitKey = 'maxUsers' | 'maxProducts';
+
+const LIMIT_FIELDS: {
+  key: LimitKey;
+  title: string;
+  label: string;
+  max: number;
+  fallback: number;
+}[] = [
+  {
+    key: 'maxUsers',
+    title: 'Límite de usuarios',
+    label: 'Máximo de usuarios',
+    max: 100_000,
+    fallback: 10,
+  },
+  {
+    key: 'maxProducts',
+    title: 'Límite de productos',
+    label: 'Máximo de productos',
+    max: 10_000_000,
+    fallback: 1000,
+  },
+];
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
 
@@ -18,30 +44,38 @@ function randomPassword(length = 12): string {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="card max-w-2xl p-6">
-      <h2 class="section-title">Límite de usuarios</h2>
+      <h2 class="section-title">Límites</h2>
       <p class="mt-1 mb-4 text-sm text-slate-500">
-        Cantidad máxima de cuentas (administradores y personal) que la empresa puede tener.
+        Cantidad máxima de cuentas (administradores y personal) y de productos que la empresa puede
+        tener. Sin un valor propio se aplica el límite de su plan; sin plan, no hay límite.
       </p>
-      <label class="mb-3 flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          [checked]="config().limits.maxUsers === null"
-          (change)="setUnlimited($event)"
-        />
-        Sin límite
-      </label>
-      @if (config().limits.maxUsers !== null) {
-        <label class="label" for="maxUsers">Máximo de usuarios</label>
-        <input
-          id="maxUsers"
-          class="input w-40"
-          type="number"
-          min="1"
-          max="100000"
-          [value]="config().limits.maxUsers"
-          (input)="setMax($event)"
-        />
-      }
+      <div class="space-y-5">
+        @for (field of limitFields; track field.key) {
+          <div>
+            <p class="label">{{ field.title }}</p>
+            <label class="mb-2 flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                [checked]="config().limits[field.key] === null"
+                (change)="setInherited(field.key, $event)"
+              />
+              Usar el límite del plan ({{ planLimitText(field.key) }})
+            </label>
+            @if (config().limits[field.key] !== null) {
+              <label class="label" [attr.for]="field.key">{{ field.label }}</label>
+              <input
+                [id]="field.key"
+                class="input w-40"
+                type="number"
+                min="1"
+                [attr.max]="field.max"
+                [value]="config().limits[field.key]"
+                (input)="setMax(field.key, $event)"
+              />
+            }
+          </div>
+        }
+      </div>
     </section>
 
     <section class="card mt-5 max-w-2xl p-6">
@@ -97,9 +131,12 @@ function randomPassword(length = 12): string {
 })
 export class UsersTab {
   readonly config = input.required<CompanyConfig>();
+  readonly plan = input<PlanSnapshot | null>(null);
   readonly companyId = input.required<number>();
   readonly slug = input.required<string>();
   readonly configChange = output<CompanyConfig>();
+
+  protected readonly limitFields = LIMIT_FIELDS;
 
   private readonly api = inject(CompaniesApi);
   private readonly toast = inject(ToastService);
@@ -114,18 +151,31 @@ export class UsersTab {
     password: [randomPassword(), [Validators.required, Validators.minLength(8)]],
   });
 
-  protected setUnlimited(event: Event): void {
-    const unlimited = (event.target as HTMLInputElement).checked;
-    this.configChange.emit({
-      ...this.config(),
-      limits: { maxUsers: unlimited ? null : 10 },
-    });
+  protected setInherited(key: LimitKey, event: Event): void {
+    const inherited = (event.target as HTMLInputElement).checked;
+    const field = LIMIT_FIELDS.find((item) => item.key === key);
+    this.patchLimit(key, inherited ? null : (this.plan()?.[key] ?? field?.fallback ?? 10));
   }
 
-  protected setMax(event: Event): void {
+  protected setMax(key: LimitKey, event: Event): void {
+    const field = LIMIT_FIELDS.find((item) => item.key === key);
     const value = Math.floor(Number((event.target as HTMLInputElement).value));
     if (!Number.isFinite(value) || value < 1) return;
-    this.configChange.emit({ ...this.config(), limits: { maxUsers: Math.min(value, 100_000) } });
+    this.patchLimit(key, Math.min(value, field?.max ?? 100_000));
+  }
+
+  protected planLimitText(key: LimitKey): string {
+    const plan = this.plan();
+    return plan ? `${plan.name}: ${limitText(plan[key])}` : 'sin plan: ilimitado';
+  }
+
+  /** Always sends both keys: the API clears a limit that is left out of the config. */
+  private patchLimit(key: LimitKey, value: number | null): void {
+    const { maxUsers, maxProducts } = this.config().limits;
+    this.configChange.emit({
+      ...this.config(),
+      limits: { maxUsers, maxProducts, [key]: value },
+    });
   }
 
   protected generate(): void {

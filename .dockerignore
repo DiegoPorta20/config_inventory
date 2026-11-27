@@ -1,0 +1,19 @@
+node_modules
+**/node_modules
+**/dist
+**/dist-*
+**/.angular
+# A stale tsbuildinfo makes `nest build` think dist is up to date and emit nothing.
+**/*.tsbuildinfo
+.git
+.github
+.vscode
+.env
+.env.*
+!.env.example
+docs
+**/coverage
+**/*.log
+Dockerfile
+.dockerignore
+docker-compose.yml

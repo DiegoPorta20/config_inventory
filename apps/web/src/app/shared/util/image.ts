@@ -1,4 +1,23 @@
-const MAX_BYTES = 280_000;
+/** Same limit as the API: 512 KB measured on the decoded image. */
+export const MAX_IMAGE_BYTES = 512 * 1024;
+
+/** Size in bytes of the file a base64 data URL decodes to, or null when it is not a base64 data URL. */
+export function dataUrlDecodedBytes(dataUrl: string): number | null {
+  const match = /^data:[^;,]+;base64,([A-Za-z0-9+/]*)(={0,2})$/.exec(dataUrl);
+  if (!match) return null;
+  const base64 = match[1] ?? '';
+  const padding = (match[2] ?? '').length;
+  if ((base64.length + padding) % 4 !== 0) return null;
+  return ((base64.length + padding) / 4) * 3 - padding;
+}
+
+/** Spanish error message when the data URL is not a valid image within the size limit; null when fine. */
+export function validateImageDataUrl(dataUrl: string): string | null {
+  const bytes = dataUrlDecodedBytes(dataUrl);
+  if (bytes === null) return 'No se pudo procesar la imagen.';
+  if (bytes > MAX_IMAGE_BYTES) return 'La imagen es demasiado pesada (máximo 512 KB).';
+  return null;
+}
 
 /** Reads an image file, downscales it so its longest side is at most `maxSide`, and returns a PNG data URL. */
 export async function imageToDataUrl(file: File, maxSide: number): Promise<string> {
@@ -14,6 +33,7 @@ export async function imageToDataUrl(file: File, maxSide: number): Promise<strin
   bitmap.close();
 
   const dataUrl = canvas.toDataURL('image/png');
-  if (dataUrl.length > MAX_BYTES * 1.33) throw new Error('La imagen es demasiado pesada.');
+  const problem = validateImageDataUrl(dataUrl);
+  if (problem) throw new Error(problem);
   return dataUrl;
 }

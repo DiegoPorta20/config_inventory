@@ -8,6 +8,20 @@
       "when": 1794457676828,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "5",
+      "when": 1795788819825,
+      "tag": "0001_dashing_zombie",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1795788833896,
+      "tag": "0002_enable_warehouses_audit_modules",
+      "breakpoints": true
     }
   ]
 }

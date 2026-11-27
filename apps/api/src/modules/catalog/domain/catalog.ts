@@ -29,7 +29,16 @@ export const MODULES: readonly ModuleDefinition[] = [
     adminOnly: false,
     permissions: ['cost-centers.view', 'cost-centers.manage'],
   },
-  { key: 'movements', adminOnly: false, permissions: ['movements.view', 'movements.create'] },
+  {
+    key: 'warehouses',
+    adminOnly: false,
+    permissions: ['warehouses.view', 'warehouses.manage'],
+  },
+  {
+    key: 'movements',
+    adminOnly: false,
+    permissions: ['movements.view', 'movements.create', 'movements.transfer'],
+  },
   {
     key: 'counts',
     adminOnly: false,
@@ -50,6 +59,7 @@ export const MODULES: readonly ModuleDefinition[] = [
   { key: 'suppliers', adminOnly: false, permissions: ['suppliers.view', 'suppliers.manage'] },
   { key: 'equipment', adminOnly: false, permissions: ['equipment.view', 'equipment.manage'] },
   { key: 'users', adminOnly: true, permissions: [] },
+  { key: 'audit', adminOnly: true, permissions: [] },
   { key: 'settings', adminOnly: true, permissions: [] },
 ];
 

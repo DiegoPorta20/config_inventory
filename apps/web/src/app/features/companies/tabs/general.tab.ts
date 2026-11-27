@@ -57,7 +57,13 @@ import { CompaniesApi } from '../companies.api';
         </button>
       } @else {
         <p class="mt-1 text-sm text-amber-700">
-          La empresa está suspendida: sus usuarios no pueden iniciar sesión.
+          @if (company().suspendedReason === 'SUBSCRIPTION_EXPIRED') {
+            La empresa está suspendida por suscripción vencida: sus usuarios no pueden iniciar
+            sesión. Registra un pago o extiende la fecha de vencimiento en la pestaña «Suscripción»
+            antes de reactivarla.
+          } @else {
+            La empresa está suspendida: sus usuarios no pueden iniciar sesión.
+          }
         </p>
         <button type="button" class="btn btn-primary mt-4" (click)="setStatus('ACTIVE')">
           Reactivar empresa

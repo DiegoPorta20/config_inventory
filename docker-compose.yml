@@ -1,0 +1,100 @@
+# Development: `docker compose up -d mysql`  (MySQL only; run the API and web with `pnpm dev`)
+# Production-like: `docker compose --profile app up -d --build`
+#
+# Compose reads `.env` (copy `.env.example`) and fails fast when a required variable is empty.
+# Names, volume and host port differ from ../inventory/docker-compose.yml on purpose, so both
+# projects can run side by side on one machine.
+name: config-inventory
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: config-inventory-mysql
+    restart: unless-stopped
+    environment:
+      # Dev defaults only. Set real values in .env before using the `app` profile.
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-config_inventory}
+      MYSQL_USER: ${MYSQL_USER:-config_inventory}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-config_inventory}
+      TZ: UTC
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    ports:
+      # Loopback only, and 3307 on the host so it does not clash with inventory's MySQL on 3306.
+      - "127.0.0.1:${MYSQL_HOST_PORT:-3307}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      # TCP (127.0.0.1) so it only passes on the real server, not on the temporary init server.
+      # The password goes through MYSQL_PWD to keep it out of the process list.
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_ROOT_PASSWORD mysqladmin ping -h 127.0.0.1 -uroot"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  app:
+    build:
+      context: .
+      target: runtime
+    container_name: config-inventory-app
+    profiles: ["app"]
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: "3100"
+      TZ: ${TZ:-America/Lima}
+      BUSINESS_TIMEZONE: ${BUSINESS_TIMEZONE:-America/Lima}
+      # Applies pending migrations on start (the dev value of RUN_MIGRATIONS in .env is ignored).
+      RUN_MIGRATIONS: "true"
+      DATABASE_URL: mysql://${MYSQL_USER:-config_inventory}:${MYSQL_PASSWORD:?set MYSQL_PASSWORD}@mysql:3306/${MYSQL_DATABASE:-config_inventory}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET (32+ characters)}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?set JWT_REFRESH_SECRET (32+ characters)}
+      JWT_ACCESS_TTL_SECONDS: ${JWT_ACCESS_TTL_SECONDS:-900}
+      JWT_REFRESH_TTL_SECONDS: ${JWT_REFRESH_TTL_SECONDS:-604800}
+      COOKIE_SECURE: ${COOKIE_SECURE:?set COOKIE_SECURE=true behind HTTPS, false only for plain HTTP tests}
+      # Number of reverse proxies in front of the app (1 with Caddy/nginx on the same host).
+      TRUST_PROXY: ${TRUST_PROXY:-0}
+      SERVICE_API_KEY: ${SERVICE_API_KEY:?set SERVICE_API_KEY (32+ characters, equals inventory CONFIG_SERVICE_KEY)}
+      # Must be reachable from inside the container: not localhost.
+      INVENTORY_URL: ${INVENTORY_URL:?set INVENTORY_URL (not localhost, that is this container)}
+      INVENTORY_INTERNAL_KEY: ${INVENTORY_INTERNAL_KEY:?set INVENTORY_INTERNAL_KEY (32+ characters, equals inventory INTERNAL_API_KEY)}
+    extra_hosts:
+      # Lets INVENTORY_URL=http://host.docker.internal:3200 reach an inventory running on this host.
+      - "host.docker.internal:host-gateway"
+    ports:
+      # Loopback only: put a reverse proxy with HTTPS in front (see docs/deployment.md).
+      - "127.0.0.1:${APP_PORT:-3100}:3100"
+
+  # One-off: `docker compose --profile tools run --rm seed`
+  # Creates the super admin and company id 1 (idempotent). Needs MySQL up and migrations applied
+  # (start the `app` profile once first, it migrates on boot).
+  seed:
+    build:
+      context: .
+      target: tools
+    profiles: ["tools"]
+    depends_on:
+      mysql:
+        condition: service_healthy
+    command: ["pnpm", "--filter", "@config-inventory/api", "db:seed"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: mysql://${MYSQL_USER:-config_inventory}:${MYSQL_PASSWORD:?set MYSQL_PASSWORD}@mysql:3306/${MYSQL_DATABASE:-config_inventory}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET (32+ characters)}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?set JWT_REFRESH_SECRET (32+ characters)}
+      SERVICE_API_KEY: ${SERVICE_API_KEY:?set SERVICE_API_KEY (32+ characters)}
+      INVENTORY_URL: ${INVENTORY_URL:?set INVENTORY_URL}
+      INVENTORY_INTERNAL_KEY: ${INVENTORY_INTERNAL_KEY:?set INVENTORY_INTERNAL_KEY (32+ characters)}
+      # Only needed while seeding: the script stops with a clear message if they are empty, and
+      # you can delete them from .env afterwards.
+      SUPER_ADMIN_EMAIL: ${SUPER_ADMIN_EMAIL:-}
+      SUPER_ADMIN_PASSWORD: ${SUPER_ADMIN_PASSWORD:-}
+      SUPER_ADMIN_NAME: ${SUPER_ADMIN_NAME:-Super administrator}
+
+volumes:
+  mysql-data:
+    name: config-inventory-mysql-data

@@ -4,6 +4,7 @@ import { forkJoin } from 'rxjs';
 import { errorMessage } from '../../core/http/api-utils';
 import type { CatalogModule, Company, CompanyConfig } from '../../core/models';
 import { isHexColor } from '../../core/palette';
+import { subscriptionBadge } from '../../core/subscription';
 import { IconComponent } from '../../shared/ui/icon.component';
 import { ErrorStateComponent, TableSkeletonComponent } from '../../shared/ui/states.components';
 import { ToastService } from '../../shared/ui/toast.service';
@@ -12,12 +13,14 @@ import { BrandingTab } from './tabs/branding.tab';
 import { GeneralTab } from './tabs/general.tab';
 import { ModulesTab } from './tabs/modules.tab';
 import { PermissionsTab } from './tabs/permissions.tab';
+import { SubscriptionTab } from './tabs/subscription.tab';
 import { UsersTab } from './tabs/users.tab';
 
-type TabKey = 'general' | 'branding' | 'modules' | 'permissions' | 'users';
+type TabKey = 'general' | 'subscription' | 'branding' | 'modules' | 'permissions' | 'users';
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'general', label: 'General' },
+  { key: 'subscription', label: 'Suscripción' },
   { key: 'branding', label: 'Marca' },
   { key: 'modules', label: 'Módulos' },
   { key: 'permissions', label: 'Permisos' },
@@ -35,6 +38,7 @@ const TABS: { key: TabKey; label: string }[] = [
     BrandingTab,
     ModulesTab,
     PermissionsTab,
+    SubscriptionTab,
     UsersTab,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -58,12 +62,7 @@ const TABS: { key: TabKey; label: string }[] = [
     } @else if (current(); as company) {
       <header class="mb-5 flex flex-wrap items-center gap-3">
         <h1 class="page-title">{{ company.name }}</h1>
-        <span
-          class="badge"
-          [class]="company.status === 'ACTIVE' ? 'badge-success' : 'badge-warning'"
-        >
-          {{ company.status === 'ACTIVE' ? 'Activa' : 'Suspendida' }}
-        </span>
+        <span class="badge" [class]="'badge-' + badge().tone">{{ badge().label }}</span>
         <span class="text-sm text-slate-500">/{{ company.slug }}</span>
       </header>
 
@@ -88,7 +87,10 @@ const TABS: { key: TabKey; label: string }[] = [
 
       @switch (tab()) {
         @case ('general') {
-          <app-general-tab [company]="company" (saved)="current.set($event)" />
+          <app-general-tab [company]="company" (saved)="onCompanyChange($event)" />
+        }
+        @case ('subscription') {
+          <app-subscription-tab [company]="company" (saved)="onSubscriptionSaved($event)" />
         }
         @case ('branding') {
           <app-branding-tab
@@ -115,6 +117,7 @@ const TABS: { key: TabKey; label: string }[] = [
         @case ('users') {
           <app-users-tab
             [config]="draft()!"
+            [plan]="company.plan"
             [companyId]="company.id"
             [slug]="company.slug"
             (configChange)="draft.set($event)"
@@ -168,6 +171,14 @@ export class CompanyEditorPage {
   protected readonly catalog = signal<CatalogModule[]>([]);
   protected readonly draft = signal<CompanyConfig | null>(null);
 
+  protected readonly badge = computed(() => {
+    const company = this.current();
+    return subscriptionBadge(
+      company?.subscription.state ?? 'ACTIVE',
+      company?.suspendedReason ?? null,
+    );
+  });
+
   protected readonly dirty = computed(() => {
     const company = this.current();
     const draft = this.draft();
@@ -209,9 +220,20 @@ export class CompanyEditorPage {
     });
   }
 
-  /** The general tab saves name/status on its own; keep any unsaved config edits. */
+  /** The general and branding tabs save on their own; keep any unsaved config edits. */
   protected onCompanyChange(company: Company): void {
-    this.current.set(company);
+    this.current.set(this.merge(company));
+  }
+
+  /**
+   * The subscription tab saves limit overrides outside the config draft, so adopt the saved
+   * limits into the draft too; other unsaved config edits stay.
+   */
+  protected onSubscriptionSaved(company: Company): void {
+    const merged = this.merge(company);
+    this.current.set(merged);
+    const draft = this.draft();
+    if (draft) this.draft.set({ ...draft, limits: { ...merged.config.limits } });
   }
 
   protected save(): void {
@@ -239,7 +261,25 @@ export class CompanyEditorPage {
   }
 
   private setCompany(company: Company): void {
-    this.current.set(company);
-    this.draft.set(structuredClone(company.config));
+    const normalized = this.merge(company);
+    this.current.set(normalized);
+    this.draft.set(structuredClone(normalized.config));
+  }
+
+  /**
+   * Some responses (payments) come without the logo and favicon images, so keep the ones already
+   * loaded. Limits always carry both keys in the same order as the draft, so the dirty check and
+   * the PUT /config body never lose `maxProducts`.
+   */
+  private merge(company: Company): Company {
+    const previous = this.current();
+    const { maxUsers = null, maxProducts = null } = company.config.limits;
+    return {
+      ...company,
+      logoDataUrl: 'logoDataUrl' in company ? company.logoDataUrl : (previous?.logoDataUrl ?? null),
+      faviconDataUrl:
+        'faviconDataUrl' in company ? company.faviconDataUrl : (previous?.faviconDataUrl ?? null),
+      config: { ...company.config, limits: { maxUsers, maxProducts } },
+    };
   }
 }

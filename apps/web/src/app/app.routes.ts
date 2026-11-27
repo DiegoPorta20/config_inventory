@@ -27,6 +27,11 @@ export const routes: Routes = [
           import('./features/companies/company-editor.page').then((m) => m.CompanyEditorPage),
       },
       {
+        path: 'plans',
+        title: 'Planes · Configuración',
+        loadComponent: () => import('./features/plans/plans.page').then((m) => m.PlansPage),
+      },
+      {
         path: 'account',
         title: 'Mi cuenta · Configuración',
         loadComponent: () => import('./features/account/account.page').then((m) => m.AccountPage),

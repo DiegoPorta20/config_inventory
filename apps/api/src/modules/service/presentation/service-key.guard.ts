@@ -1,8 +1,8 @@
-import { timingSafeEqual } from 'node:crypto';
 import { Inject, Injectable, type CanActivate, type ExecutionContext } from '@nestjs/common';
 import type { Request } from 'express';
 import { ENV, type Env } from '../../../config/env.js';
 import { UnauthorizedError } from '../../../shared/domain/errors.js';
+import { secureCompare } from '../../../shared/infrastructure/secure-compare.js';
 
 /** Authenticates server-to-server calls from the inventory app with a shared secret. */
 @Injectable()
@@ -11,9 +11,10 @@ export class ServiceKeyGuard implements CanActivate {
 
   canActivate(context: ExecutionContext): boolean {
     const request = context.switchToHttp().getRequest<Request>();
-    const provided = Buffer.from(String(request.headers['x-service-key'] ?? ''));
-    const expected = Buffer.from(this.env.SERVICE_API_KEY);
-    if (provided.length !== expected.length || !timingSafeEqual(provided, expected)) {
+    const header = request.headers['x-service-key'];
+    // A repeated header arrives as an array; only a single value can be the key.
+    const provided = typeof header === 'string' ? header : '';
+    if (!secureCompare(provided, this.env.SERVICE_API_KEY)) {
       throw new UnauthorizedError('Invalid service key');
     }
     return true;
